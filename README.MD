@@ -1,29 +1,30 @@
-# File-Manager
+# FileDeck
 
 ## Introduction
 
-This is a simple Cross-platform file manager written in C++ leveraging the power of Qt 6. This project was made for a certain Undergraduate course.  
-We welcome all to explore the codebase to learn more about Qt and C++.
+FileDeck is a cross-platform file manager written in C++ with Qt 6, maintained by Debonil Saha.
 
-[The source](https://github.com/kitswas/File-Manager) is licensed under [GPLv3](https://github.com/kitswas/File-Manager/blob/main/LICENSE.TXT).
+FileDeck is an extension of the public open-source project [File-Manager](https://github.com/kitswas/File-Manager) by kitswas. It keeps the original's tabbed browsing, folder tree, file operations, drive info and search, and adds the features below. Modified by Debonil Saha since December 2026.
 
-The software is not meant for general use. It is a proof of concept and does not take into account User Experience.  
-This project neither promises to be fully functional, nor aims to compete with the various open-source File Managers out there.  
-Use them, not this, if you need something for general/daily use.
+## What FileDeck adds
 
-*Warranty **not** included.* Use it at your own risk.
+- **Bookmarks sidebar:** Home, Desktop, Documents and Downloads by default. Bookmark any folder with <kbd>Ctrl</kbd>+<kbd>D</kbd> or from the right-click menu. Bookmarks are saved between sessions.
+- **Back and forward history:** a forward button (<kbd>Alt</kbd>+<kbd>Right</kbd>) next to back; both are disabled when there is nowhere to go.
+- **Right-click menu** in the folder view: open, cut, copy, paste, rename, delete, copy path, bookmark, new file or folder.
+- **Safer delete:** <kbd>Del</kbd> moves items to the trash, <kbd>Shift</kbd>+<kbd>Del</kbd> deletes permanently, and failed deletes are reported.
+- **Background search:** the window stays responsive, a search can be stopped, and the number of results is shown. Wildcards such as `*.pdf` are supported.
+- **View options:** show hidden files (<kbd>Ctrl</kbd>+<kbd>H</kbd>) and dark mode, both remembered between sessions.
+- **Resizable sidebar**, and a fix so closing a background tab no longer closes the active one.
 
-![Screenshot](https://github.com/kitswas/kitswas/assets/90329875/707759c8-1661-4993-ac97-7f2eda09f0a0)  
-*Screenshot showing the File Manager application (build [a4a18b6](https://github.com/kitswas/File-Manager/commit/a4a18b6a0c375ef03e0a6ee4329fe96cd4254d9c)) with an open search dialog running in Windows 11.*
+## License
+
+FileDeck is licensed under GPLv3, the same license as the original project. See [LICENSE.TXT](LICENSE.TXT).
+
+_Warranty **not** included._ Use it at your own risk.
 
 ## Setting up your development environment
 
 See the [Setup Guide](Setup_Guide.md).
-
-## Online Builds
-
-You can now build and run the project online using GitHub Actions.  
-Head over to [kitswas/File-Manager-Builds](https://github.com/kitswas/File-Manager-Builds) and follow the instructions.
 
 ## Generating Documentation
 
@@ -37,4 +38,4 @@ doxygen Doxyfile
 
 Once done, you can open the generated documentation by opening the [`docs/index.html`](docs/index.html) file in your browser.
 
-This repository has automated workflow(s) via GitHub Actions. Documentation is auto-generated.  
+This repository has automated workflow(s) via GitHub Actions. Documentation is auto-generated.

@@ -3,7 +3,32 @@
 
 #include <QDirIterator>
 #include <QHeaderView>
+#include <QPromise>
 #include <QPushButton>
+#include <QRegularExpression>
+#include <QtConcurrent>
+
+namespace {
+
+// Runs on a worker thread; checks for cancellation so the Stop button and closing the window work.
+void find_matches(QPromise<QList<QFileInfo>> &promise,
+                  const QString &searchPath,
+                  QDir::Filters filters,
+                  const QRegularExpression &matcher)
+{
+	QList<QFileInfo> found;
+	QDirIterator diritems(searchPath, filters, QDirIterator::Subdirectories);
+	while (diritems.hasNext()) {
+		if (promise.isCanceled())
+			return;
+		const QFileInfo fileInfo = diritems.nextFileInfo();
+		if (matcher.match(fileInfo.fileName()).hasMatch())
+			found.append(fileInfo);
+	}
+	promise.addResult(found);
+}
+
+} // namespace
 
 SearchWindow::SearchWindow(QWidget *parent)
 	: QMainWindow(parent)
@@ -17,24 +42,32 @@ SearchWindow::SearchWindow(QWidget *parent)
 	ui->resultView->setModel(model);
 
 	connect(ui->searchButton, &QPushButton::clicked, this, &SearchWindow::search);
+	connect(&watcher, &QFutureWatcher<QList<QFileInfo>>::finished, this, &SearchWindow::show_results);
 }
 
 SearchWindow::~SearchWindow()
 {
+	watcher.cancel();
 	delete ui;
 	delete model;
 }
 
 void SearchWindow::search()
 {
-	QString key = ui->search_key->text();
-	QString searchpath = ui->search_path->text();
-	Qt::CaseSensitivity caseSensitivity = ui->caseSensitive->isChecked() ? Qt::CaseSensitive
-	                                                                     : Qt::CaseInsensitive;
-	results.clear();
+	if (watcher.isRunning()) {
+		watcher.cancel();
+		return;
+	}
 
-	QString oldTitle = this->windowTitle();
-	this->setWindowTitle("Searching...please wait"); //Inform the user
+	const QString key = ui->search_key->text();
+	const QString searchpath = ui->search_path->text();
+	const QString pattern = ui->useWildcards->isChecked()
+	                            ? QRegularExpression::wildcardToRegularExpression(key)
+	                            : QRegularExpression::escape(key);
+	const QRegularExpression matcher(pattern,
+	                                 ui->caseSensitive->isChecked()
+	                                     ? QRegularExpression::NoPatternOption
+	                                     : QRegularExpression::CaseInsensitiveOption);
 
 	QDir::Filters filters = QDir::AllEntries | QDir::NoDotAndDotDot;
 
@@ -43,18 +76,21 @@ void SearchWindow::search()
 	if (ui->searchSystem->isChecked())
 		filters |= QDir::System;
 
-	QDirIterator diritems(searchpath, filters, QDirIterator::Subdirectories);
+	ui->searchButton->setText(tr("Stop"));
+	statusBar()->showMessage(tr("Searching..."));
+	watcher.setFuture(QtConcurrent::run(find_matches, searchpath, filters, matcher));
+}
 
-	while (diritems.hasNext()) {
-		const QFileInfo fileInfo = diritems.nextFileInfo();
-		if (fileInfo.fileName().contains(key, caseSensitivity)) {
-			results.append(fileInfo);
-			qDebug() << fileInfo;
-		}
+void SearchWindow::show_results()
+{
+	ui->searchButton->setText(tr("Search"));
+	if (watcher.isCanceled() || watcher.future().resultCount() == 0) {
+		statusBar()->showMessage(tr("Search stopped"));
+		return;
 	}
 
-	static_cast<QFileInfoListModel *>(ui->resultView->model())->setQFileInfoList(results);
+	results = watcher.result();
+	model->setQFileInfoList(results);
 	ui->resultView->resizeColumnsToContents();
-
-	this->setWindowTitle(oldTitle);
+	statusBar()->showMessage(tr("%n item(s) found", "", static_cast<int>(results.size())));
 }

@@ -42,6 +42,7 @@ private:
 private slots:
 	void dirView_open_item(const QModelIndex &index);
 	void dirView_show_iteminfo(const QModelIndex &index);
+	void show_context_menu(const QPoint &pos);
 };
 
 #endif // NAVPAGE_H

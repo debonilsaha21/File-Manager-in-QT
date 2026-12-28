@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.5)
 
-project(File-Manager VERSION 0.2 LANGUAGES CXX)
+project(FileDeck VERSION 0.2 LANGUAGES CXX)
 # TODO Implement MTP device detection and mounting
 
 set(CMAKE_AUTOUIC ON)
@@ -18,7 +18,7 @@ if("${CMAKE_CXX_COMPILER_ID}" MATCHES "Clang" OR "${CMAKE_CXX_COMPILER_ID}" MATC
 endif()
 
 find_package(QT NAMES Qt6 REQUIRED COMPONENTS Widgets)
-find_package(Qt${QT_VERSION_MAJOR} REQUIRED COMPONENTS Widgets)
+find_package(Qt${QT_VERSION_MAJOR} REQUIRED COMPONENTS Widgets Concurrent)
 
 set(PROJECT_SOURCES
         src/main.cpp
@@ -45,44 +45,44 @@ set(PROJECT_SOURCES
 )
 
 if(${QT_VERSION_MAJOR} GREATER_EQUAL 6)
-    qt_add_executable(File-Manager
+    qt_add_executable(FileDeck
         MANUAL_FINALIZATION
         ${PROJECT_SOURCES}
     )
 # Define target properties for Android with Qt 6 as:
-#    set_property(TARGET File-Manager APPEND PROPERTY QT_ANDROID_PACKAGE_SOURCE_DIR
+#    set_property(TARGET FileDeck APPEND PROPERTY QT_ANDROID_PACKAGE_SOURCE_DIR
 #                 ${CMAKE_CURRENT_SOURCE_DIR}/android)
 # For more information, see https://doc.qt.io/qt-6/qt-add-executable.html#target-creation
 else()
     if(ANDROID)
-        add_library(File-Manager SHARED
+        add_library(FileDeck SHARED
             ${PROJECT_SOURCES}
         )
 # Define properties for Android with Qt 5 after find_package() calls as:
 #    set(ANDROID_PACKAGE_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/android")
     else()
-        add_executable(File-Manager
+        add_executable(FileDeck
             ${PROJECT_SOURCES}
         )
     endif()
 endif()
 
-target_link_libraries(File-Manager PRIVATE Qt${QT_VERSION_MAJOR}::Widgets)
+target_link_libraries(FileDeck PRIVATE Qt${QT_VERSION_MAJOR}::Widgets Qt${QT_VERSION_MAJOR}::Concurrent)
 
-set_target_properties(File-Manager PROPERTIES
-    MACOSX_BUNDLE_GUI_IDENTIFIER io.github.kitswas.filemanager
+set_target_properties(FileDeck PROPERTIES
+    MACOSX_BUNDLE_GUI_IDENTIFIER com.debonilsaha.filedeck
     MACOSX_BUNDLE_BUNDLE_VERSION ${PROJECT_VERSION}
     MACOSX_BUNDLE_SHORT_VERSION_STRING ${PROJECT_VERSION_MAJOR}.${PROJECT_VERSION_MINOR}
     MACOSX_BUNDLE TRUE
     WIN32_EXECUTABLE TRUE
 )
 
-install(TARGETS File-Manager
+install(TARGETS FileDeck
     BUNDLE DESTINATION .
     LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR})
 
 if(QT_VERSION_MAJOR EQUAL 6)
-    qt_finalize_executable(File-Manager)
+    qt_finalize_executable(FileDeck)
 endif()
 
 # On Windows, we need to copy the DLLs to the output directory using windeployqt
@@ -90,7 +90,7 @@ endif()
 # The CMake Cache variable WINDEPLOYQT_EXECUTABLE should contain the path to windeployqt
 if(WIN32)
     add_custom_command(
-        TARGET File-Manager POST_BUILD
-        COMMAND ${WINDEPLOYQT_EXECUTABLE} $<TARGET_FILE:File-Manager>
+        TARGET FileDeck POST_BUILD
+        COMMAND ${WINDEPLOYQT_EXECUTABLE} $<TARGET_FILE:FileDeck>
     )
 endif()

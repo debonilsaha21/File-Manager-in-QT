@@ -1,9 +1,13 @@
 #include "navpage.h"
+#include "ui_mainwindow.h"
 #include "ui_navpage.h"
 
+#include <QClipboard>
 #include <QColumnView>
+#include <QGuiApplication>
 #include <QLayout>
 #include <QListView>
+#include <QMenu>
 #include <QProcess>
 #include <QTableView>
 #include <QTreeView>
@@ -34,6 +38,8 @@ Navpage::Navpage(QFileSystemModel *model, MainWindow *root, QWidget *parent)
 
 	connect(dirView, &QAbstractItemView::activated, this, &Navpage::dirView_open_item);
 	connect(dirView, &QAbstractItemView::clicked, this, &Navpage::dirView_show_iteminfo);
+	dirView->setContextMenuPolicy(Qt::CustomContextMenu);
+	connect(dirView, &QWidget::customContextMenuRequested, this, &Navpage::show_context_menu);
 }
 
 Navpage::~Navpage()
@@ -131,4 +137,51 @@ void Navpage::dirView_show_iteminfo(const QModelIndex &index)
 	itemInfo->refresh();
 	ui->verticalLayout->addWidget(itemInfo);
 	qDebug() << index;
+}
+
+void Navpage::show_context_menu(const QPoint &pos)
+{
+	const QModelIndex index = dirView->indexAt(pos);
+	const QString path = index.isValid() ? model->filePath(index) : QString();
+	Ui::MainWindow *actions = root->ui;
+
+	QMenu menu(this);
+	QAction *open = nullptr;
+	QAction *copyPath = nullptr;
+	QAction *bookmark = nullptr;
+	if (index.isValid()) {
+		open = menu.addAction(tr("Open"));
+		menu.addSeparator();
+		menu.addAction(actions->actionCut);
+		menu.addAction(actions->actionCopy);
+		menu.addAction(actions->actionPaste);
+		menu.addSeparator();
+		menu.addAction(actions->actionRename);
+		menu.addAction(actions->actionDelete);
+		menu.addSeparator();
+		copyPath = menu.addAction(tr("Copy path"));
+		if (model->isDir(index))
+			bookmark = menu.addAction(tr("Add to bookmarks"));
+	} else {
+		menu.addAction(actions->actionPaste);
+		menu.addSeparator();
+		menu.addAction(actions->actionNew_file);
+		menu.addAction(actions->actionNew_folder);
+		menu.addSeparator();
+		menu.addAction(actions->actionAdd_bookmark);
+		menu.addAction(actions->actionShow_hidden_files);
+	}
+
+	QAction *chosen = menu.exec(dirView->viewport()->mapToGlobal(pos));
+	if (!chosen)
+		return;
+	if (chosen == open) {
+		// Re-resolve by path: the model may have changed while the menu was open.
+		dirView_open_item(model->index(path));
+	} else if (chosen == copyPath) {
+		QGuiApplication::clipboard()->setText(QDir::toNativeSeparators(path));
+	} else if (chosen == bookmark) {
+		root->add_bookmark(path);
+		root->save_bookmarks();
+	}
 }

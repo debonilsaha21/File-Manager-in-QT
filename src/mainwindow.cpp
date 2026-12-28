@@ -4,12 +4,18 @@
 #include "ui_mainwindow.h"
 #include "utils.h"
 
+#include <QApplication>
 #include <QClipboard>
 #include <QDebug>
+#include <QFileIconProvider>
 #include <QInputDialog>
 #include <QLineEdit>
+#include <QMenu>
 #include <QMessageBox>
 #include <QObject>
+#include <QSettings>
+#include <QStandardPaths>
+#include <QStyle>
 #include <QTabWidget>
 #include <QTextEdit>
 
@@ -46,6 +52,33 @@ MainWindow::MainWindow(QWidget *parent)
 	ui->treeView->resizeColumnToContents(0);
 
 	connect(ui->treeView, &QTreeView::clicked, this, &MainWindow::on_treeView_activated);
+
+	QSettings settings;
+	QStringList bookmarks = settings.value("bookmarks").toStringList();
+	if (!settings.contains("bookmarks")) {
+		for (auto location : {QStandardPaths::HomeLocation,
+		                      QStandardPaths::DesktopLocation,
+		                      QStandardPaths::DocumentsLocation,
+		                      QStandardPaths::DownloadLocation}) {
+			const QString path = QStandardPaths::writableLocation(location);
+			if (!path.isEmpty() && QDir(path).exists())
+				bookmarks.append(path);
+		}
+	}
+	for (const QString &path : bookmarks)
+		add_bookmark(path);
+
+	ui->actionShow_hidden_files->setChecked(settings.value("showHiddenFiles", false).toBool());
+	on_actionShow_hidden_files_triggered(ui->actionShow_hidden_files->isChecked());
+
+	if (settings.contains("darkMode")) {
+		ui->actionDark_mode->setChecked(settings.value("darkMode").toBool());
+		on_actionDark_mode_triggered(ui->actionDark_mode->isChecked());
+	} else {
+		ui->actionDark_mode->setChecked(palette().color(QPalette::Window).lightness() < 128);
+	}
+
+	update_history_buttons();
 }
 
 MainWindow::~MainWindow()
@@ -55,7 +88,8 @@ MainWindow::~MainWindow()
 
 void MainWindow::on_actionExit_triggered()
 {
-	exit(EXIT_SUCCESS);
+	// Closing windows (instead of exit()) lets open search windows cancel their background work.
+	QApplication::closeAllWindows();
 }
 
 int MainWindow::add_page_to_tabpanel(QString dir, const QString &label)
@@ -64,12 +98,14 @@ int MainWindow::add_page_to_tabpanel(QString dir, const QString &label)
 	newpage->change_dir(dir);
 	ui->tabWidget->addTab(newpage, label);
 	visitedPaths.push_back(dir);
+	update_history_buttons();
 	return 0;
 }
 
 void MainWindow::new_searchwindow()
 {
 	SearchWindow *finder = new SearchWindow();
+	finder->setAttribute(Qt::WA_DeleteOnClose);
 	qDebug() << "Search window created";
 	finder->show();
 	finder->raise();
@@ -99,7 +135,12 @@ bool MainWindow::check_n_change_dir(const QString &path, CDSource source, bool s
 			}
 		}
 
-		visitedPaths.push_back(path);
+		const QString absolutePath = dir->absolutePath();
+		if (visitedPaths.isEmpty() || visitedPaths.back() != absolutePath)
+			visitedPaths.push_back(absolutePath);
+		if (source != CDSource::History)
+			forwardPaths.clear();
+		update_history_buttons();
 		qDebug() << visitedPaths.size();
 		delete dir;
 		return true;
@@ -140,9 +181,9 @@ void MainWindow::on_tabWidget_currentChanged([[maybe_unused]] int index)
 
 void MainWindow::on_tabWidget_tabCloseRequested(int index)
 {
-	Navpage *currentpage = static_cast<Navpage *>(ui->tabWidget->currentWidget());
+	QWidget *page = ui->tabWidget->widget(index);
 	ui->tabWidget->removeTab(index);
-	delete currentpage;
+	delete page;
 }
 
 void MainWindow::on_addressBar_returnPressed()
@@ -167,15 +208,19 @@ void MainWindow::show_warning(const QString &message)
 
 void MainWindow::on_backButton_clicked()
 {
-	if (!visitedPaths.isEmpty()) {
-		visitedPaths.pop_back(); // Remove current path
-	}
+	if (visitedPaths.size() < 2)
+		return;
+	forwardPaths.push_back(visitedPaths.takeLast());
+	check_n_change_dir(visitedPaths.takeLast(), CDSource::History);
+	update_history_buttons();
+}
 
-	if (!visitedPaths.isEmpty()) {
-		QString prev_path = visitedPaths.back();
-		visitedPaths.pop_back(); // Remove previous path
-		check_n_change_dir(prev_path, CDSource::Navbutton);
-	}
+void MainWindow::on_forwardButton_clicked()
+{
+	if (forwardPaths.isEmpty())
+		return;
+	check_n_change_dir(forwardPaths.takeLast(), CDSource::History);
+	update_history_buttons();
 }
 
 void MainWindow::on_upButton_clicked()
@@ -228,31 +273,50 @@ void MainWindow::on_actionNew_folder_triggered()
 
 void MainWindow::on_actionDelete_triggered()
 {
+	delete_selection(false);
+}
+
+void MainWindow::on_actionDelete_permanently_triggered()
+{
+	delete_selection(true);
+}
+
+void MainWindow::delete_selection(bool permanently)
+{
 	Navpage *currentpage = static_cast<Navpage *>(ui->tabWidget->currentWidget());
-	if (currentpage) {
-		QStringList paths_to_delete = currentpage->get_selection();
-		QMessageBox::StandardButton choice
-			= QMessageBox::warning(this,
-		                           "Confirm delete",
-		                           "Are you sure you want to delete the selected items?",
-		                           QMessageBox::Ok | QMessageBox::Cancel);
-		if (choice == QMessageBox::Ok) {
-			foreach (QString path, paths_to_delete) {
-				QFileInfo fileInfo(path);
-				if (fileInfo.isDir()) {
-					QDir dir(path);
-					if (!dir.removeRecursively()) {
-						qDebug() << "Failed to delete folder: " << path;
-					}
-				} else {
-					QFile file(path);
-					if (!file.remove()) {
-						qDebug() << "Failed to delete file: " << path;
-					}
-				}
-			}
-		}
+	if (!currentpage)
+		return;
+	const QStringList paths_to_delete = currentpage->get_selection();
+	if (paths_to_delete.isEmpty())
+		return;
+
+	const int count = static_cast<int>(paths_to_delete.size());
+	const QString question = permanently
+	                             ? tr("Permanently delete %n item(s)? This cannot be undone.", "", count)
+	                             : tr("Move %n item(s) to the trash?", "", count);
+	if (QMessageBox::warning(this, tr("Confirm delete"), question, QMessageBox::Ok | QMessageBox::Cancel)
+	    != QMessageBox::Ok)
+		return;
+
+	QStringList failed;
+	for (const QString &path : paths_to_delete) {
+		bool deleted;
+		if (!permanently)
+			deleted = QFile::moveToTrash(path);
+		else if (QFileInfo(path).isDir())
+			deleted = QDir(path).removeRecursively();
+		else
+			deleted = QFile::remove(path);
+		if (!deleted)
+			failed.append(QDir::toNativeSeparators(path));
 	}
+
+	if (!failed.isEmpty())
+		show_warning(tr("Could not delete:\n%1").arg(failed.join('\n')));
+	else
+		ui->statusbar->showMessage(permanently ? tr("Deleted %n item(s)", "", count)
+		                                       : tr("Moved %n item(s) to the trash", "", count),
+		                           3000);
 }
 
 void MainWindow::on_actionRename_triggered()
@@ -347,4 +411,103 @@ void MainWindow::on_actionClose_tab_triggered()
 void MainWindow::on_searchButton_clicked()
 {
 	new_searchwindow();
+}
+
+void MainWindow::update_history_buttons()
+{
+	ui->backButton->setEnabled(visitedPaths.size() > 1);
+	ui->forwardButton->setEnabled(!forwardPaths.isEmpty());
+}
+
+void MainWindow::add_bookmark(const QString &path)
+{
+	const QString absolutePath = QDir(path).absolutePath();
+	for (int i = 0; i < ui->bookmarksList->count(); ++i) {
+		if (ui->bookmarksList->item(i)->data(Qt::UserRole).toString() == absolutePath)
+			return;
+	}
+
+	const QDir dir(absolutePath);
+	QString label = dir.dirName();
+	if (absolutePath == QDir::homePath())
+		label = tr("Home");
+	else if (dir.isRoot())
+		label = QDir::toNativeSeparators(absolutePath);
+
+	auto *item = new QListWidgetItem(QFileIconProvider().icon(QFileInfo(absolutePath)),
+	                                 label,
+	                                 ui->bookmarksList);
+	item->setData(Qt::UserRole, absolutePath);
+	item->setToolTip(QDir::toNativeSeparators(absolutePath));
+}
+
+void MainWindow::save_bookmarks()
+{
+	QStringList paths;
+	for (int i = 0; i < ui->bookmarksList->count(); ++i)
+		paths.append(ui->bookmarksList->item(i)->data(Qt::UserRole).toString());
+	QSettings().setValue("bookmarks", paths);
+}
+
+void MainWindow::on_actionAdd_bookmark_triggered()
+{
+	add_bookmark(QDir::currentPath());
+	save_bookmarks();
+	ui->statusbar->showMessage(tr("Bookmarked %1").arg(QDir::toNativeSeparators(QDir::currentPath())),
+	                           3000);
+}
+
+void MainWindow::on_bookmarksList_itemClicked(QListWidgetItem *item)
+{
+	check_n_change_dir(item->data(Qt::UserRole).toString(), CDSource::Navbutton);
+}
+
+void MainWindow::on_bookmarksList_customContextMenuRequested(const QPoint &pos)
+{
+	QListWidgetItem *item = ui->bookmarksList->itemAt(pos);
+	if (!item)
+		return;
+
+	QMenu menu(this);
+	QAction *removeAction = menu.addAction(tr("Remove bookmark"));
+	if (menu.exec(ui->bookmarksList->viewport()->mapToGlobal(pos)) == removeAction) {
+		delete item;
+		save_bookmarks();
+	}
+}
+
+void MainWindow::on_actionShow_hidden_files_triggered(bool checked)
+{
+	QDir::Filters filters = QDir::AllEntries | QDir::NoDotAndDotDot | QDir::AllDirs;
+	if (checked)
+		filters |= QDir::Hidden;
+	FSmodel->setFilter(filters);
+	QSettings().setValue("showHiddenFiles", checked);
+}
+
+void MainWindow::on_actionDark_mode_triggered(bool checked)
+{
+	QPalette theme = QApplication::style()->standardPalette();
+	if (checked) {
+		const QColor window(45, 45, 48);
+		const QColor disabled(127, 127, 127);
+		theme.setColor(QPalette::Window, window);
+		theme.setColor(QPalette::WindowText, Qt::white);
+		theme.setColor(QPalette::Base, QColor(30, 30, 30));
+		theme.setColor(QPalette::AlternateBase, window);
+		theme.setColor(QPalette::ToolTipBase, window);
+		theme.setColor(QPalette::ToolTipText, Qt::white);
+		theme.setColor(QPalette::PlaceholderText, disabled);
+		theme.setColor(QPalette::Text, Qt::white);
+		theme.setColor(QPalette::Button, window);
+		theme.setColor(QPalette::ButtonText, Qt::white);
+		theme.setColor(QPalette::Link, QColor(86, 156, 214));
+		theme.setColor(QPalette::Highlight, QColor(38, 79, 120));
+		theme.setColor(QPalette::HighlightedText, Qt::white);
+		theme.setColor(QPalette::Disabled, QPalette::Text, disabled);
+		theme.setColor(QPalette::Disabled, QPalette::WindowText, disabled);
+		theme.setColor(QPalette::Disabled, QPalette::ButtonText, disabled);
+	}
+	QApplication::setPalette(theme);
+	QSettings().setValue("darkMode", checked);
 }

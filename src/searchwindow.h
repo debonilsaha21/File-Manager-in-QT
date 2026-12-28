@@ -3,6 +3,7 @@
 
 #include "qfileinfolistmodel.h"
 
+#include <QFutureWatcher>
 #include <QMainWindow>
 
 namespace Ui {
@@ -24,8 +25,10 @@ private:
 	Ui::SearchWindow *ui;
 	QFileInfoListModel *model;
 	QList<QFileInfo> results;
+	QFutureWatcher<QList<QFileInfo>> watcher;
 
 	void search();
+	void show_results();
 };
 
 #endif // SEARCHWINDOW_H

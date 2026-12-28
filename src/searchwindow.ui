@@ -94,12 +94,12 @@
         </widget>
        </item>
        <item>
-        <widget class="QCheckBox" name="checkBox">
-         <property name="enabled">
-          <bool>false</bool>
+        <widget class="QCheckBox" name="useWildcards">
+         <property name="toolTip">
+          <string>Match whole names using * (any characters) and ? (one character), e.g. *.pdf</string>
          </property>
          <property name="text">
-          <string>Parse Wildcards ? *</string>
+          <string>Wildcards (* ?)</string>
          </property>
         </widget>
        </item>
